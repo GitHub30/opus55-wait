@@ -1,9 +1,9 @@
 {
   "app.name": "Machiban",
   "app.defaultStore": "My Store",
-  "meta.title": "Machiban — Free Queue Management & Ticket Number App (No Sign-up)",
+  "meta.title": "Machiban — Free Queue & Ticket Number App",
   "meta.ogTitle": "Machiban — Free queue & call-number app",
-  "meta.description": "Machiban is a free queue management system for restaurants, city offices and clinics. Issue numbered tickets on a tablet, call numbers with chime and voice on a display, and let customers track their place by QR code on their phone. No account, 5 languages, works offline as a PWA.",
+  "meta.description": "Free queue management for restaurants, offices and clinics: ticket kiosk, voice call display and QR wait tracking on phones. No sign-up, 5 languages, offline PWA.",
   "meta.keywords": "queue management, queue app, waitlist app, virtual queue, ticket number system, take a number, call number display, wait time, restaurant waitlist, clinic queue, free, PWA",
   "meta.ogAlt": "Machiban call display and a numbered ticket on a smartphone",
   "a11y.skip": "Skip to content",
@@ -408,5 +408,18 @@
   "lp.cta.body": "Setup takes 3 minutes. Start your queue with a single tablet.",
   "lp.footer.about": "a free queue management and ticket number web app for restaurants, offices and clinics.",
   "lp.footer.privacy": "Local mode data stays in your browser. Cloud sync data is deleted automatically after 30 days without use.",
-  "lp.footer.source": "Source code (GitHub)"
+  "lp.footer.source": "Source code (GitHub)",
+  "conn.switchTitle": "Switch this device to another room?",
+  "conn.switchBody": "This link belongs to a different room (or role). Switching replaces the connection saved on this device. Only continue if the link came from someone you trust.",
+  "conn.switchOk": "Switch",
+  "conn.toLocal": "Switch this device back to local mode",
+  "cloud.rotate": "Reissue links",
+  "cloud.rotateConfirm": "Create new staff and kiosk links (keys). Old links stop working immediately, so reopen the new links on other staff devices and kiosks. Use this if a link may have leaked.",
+  "cloud.rotated": "New links created",
+  "cloud.needRotate": "There is no kiosk link yet. “Reissue links” creates a kiosk-only link that never shows names.",
+  "settings.pin": "Kiosk exit PIN (optional)",
+  "settings.pinHint": "4–8 digits. When set, leaving the kiosk for the staff console requires this PIN.",
+  "kiosk.pinTitle": "Staff PIN",
+  "kiosk.pinLabel": "Enter the PIN",
+  "kiosk.pinWrong": "Wrong PIN"
 }

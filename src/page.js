@@ -110,8 +110,8 @@ export function renderPage({ lang, d, css, appJs, appDict, root, version, themeS
     '@graph': [
       {
         '@type': 'WebSite',
-        '@id': SITE + '#website',
-        url: SITE,
+        '@id': url + '#website',
+        url,
         name: 'Machiban',
         alternateName: raw('app.name'),
         inLanguage: meta.html,
@@ -119,7 +119,8 @@ export function renderPage({ lang, d, css, appJs, appDict, root, version, themeS
       },
       {
         '@type': 'WebApplication',
-        '@id': SITE + '#app',
+        '@id': url + '#app',
+        isPartOf: { '@id': url + '#website' },
         name: 'Machiban',
         alternateName: raw('lp.altName'),
         url,
@@ -135,7 +136,6 @@ export function renderPage({ lang, d, css, appJs, appDict, root, version, themeS
         screenshot: SITE + 'img/screenshot-wide.png',
         image: SITE + `img/og-${lang}.png`,
         license: 'https://opensource.org/licenses/MIT',
-        codeRepository: REPO,
         softwareVersion: version,
       },
       {
@@ -196,7 +196,7 @@ export function renderPage({ lang, d, css, appJs, appDict, root, version, themeS
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <link rel="canonical" href="${url}">
 ${alternates}
-<link rel="manifest" href="${root}${meta.path}manifest.webmanifest">
+<link rel="manifest" href="${root}manifest.webmanifest">
 <link rel="icon" href="${root}favicon.svg" type="image/svg+xml">
 <link rel="icon" href="${root}img/icon-192.png" type="image/png" sizes="192x192">
 <link rel="apple-touch-icon" href="${root}img/apple-touch-icon.png">
@@ -228,10 +228,10 @@ ${ogAlt}
 <header class="topbar">
   <a class="brand" href="${root}${meta.path}#/" aria-label="${T('a11y.home')}">${LOGO_SVG('lg-top')}<span class="brand-name">Machiban</span></a>
   <nav class="topnav" aria-label="${T('a11y.modes')}">
-    <a href="#/staff">${ic('users')}${T('title.staff')}</a>
-    <a href="#/kiosk">${ic('tablet')}${T('title.kiosk')}</a>
-    <a href="#/display">${ic('monitor')}${T('title.display')}</a>
-    <a href="#/status">${ic('phone')}${T('title.status')}</a>
+    <a href="#/staff">${ic('users')}<span class="label">${T('title.staff')}</span></a>
+    <a href="#/kiosk">${ic('tablet')}<span class="label">${T('title.kiosk')}</span></a>
+    <a href="#/display">${ic('monitor')}<span class="label">${T('title.display')}</span></a>
+    <a href="#/status">${ic('phone')}<span class="label">${T('title.status')}</span></a>
   </nav>
   <div class="tools">
     <label class="lang">${ic('globe')}<span class="sr-only">${T('lang.label')}</span><select id="lang-select" aria-label="${T('lang.label')}">${langOptions}</select></label>
@@ -338,7 +338,7 @@ ${faqs.map((f, i) => `      <details${i === 0 ? ' open' : ''}><summary>${esc(f.q
     <p><a href="${REPO}" rel="noopener">${T('lp.footer.source')}</a> · <a href="${root}llms.txt">llms.txt</a> · © 2026 Machiban</p>
   </div>
 </footer>
-<div id="toasts"></div>
+<div id="toasts" role="status" aria-live="polite"></div>
 ${sprite()}
 <script type="application/json" id="i18n">${JSON.stringify(appDict).replace(/</g, '\\u003c')}</script>
 </body>

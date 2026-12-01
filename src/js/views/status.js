@@ -31,21 +31,30 @@ export default function mount(root, ctx) {
 
   root.append(h('section', { class: 'page status' }, head, problem, nowBox, catsBox, lookup, joinBox, mineBox));
 
-  function renderLookup() {
+  // Live region: only touch it when the message actually changes.
+  let lookupShown = '';
+  function setLookup(node) {
+    const text = node ? node.textContent : '';
+    if (text === lookupShown) return;
+    lookupShown = text;
     clear(lookupResult);
+    if (node) lookupResult.append(node);
+  }
+
+  function renderLookup() {
     const q = lookupValue.trim().toUpperCase().replace(/\s|-/g, '');
-    if (!q || !store.state) return;
+    if (!q || !store.state) return setLookup(null);
     const st = store.state;
     const norm = (no) => no.toUpperCase();
     const padded = /^\d+$/.test(q) ? q.padStart(3, '0') : q.replace(/^([A-Z]+)(\d+)$/, (m, a, d) => a + d.padStart(3, '0'));
     const x = st.tickets.find((tk) => norm(tk.no) === padded);
-    if (!x) return lookupResult.append(h('p', { class: 'notice' }, icon('info'), t('status.notFound', { no: q })));
+    if (!x) return setLookup(h('p', { class: 'notice' }, icon('info'), t('status.notFound', { no: q })));
     const where = counterName(st, x.counter);
     let msg;
     if (x.status === 'waiting') msg = t('status.waitingMsg', { no: x.no, n: aheadOf(st, x), w: fmtWait(estimateMin(st, x)) });
     else if (x.status === 'called') msg = where ? t('status.calledAt', { no: x.no, where }) : t('status.calledMsg', { no: x.no });
     else msg = t('status.finishedMsg', { no: x.no });
-    lookupResult.append(h('p', { class: 'notice ' + (x.status === 'called' ? 'notice-accent' : 'notice-info') }, statusChip(x.status), ' ', msg));
+    setLookup(h('p', { class: 'notice ' + (x.status === 'called' ? 'notice-accent' : 'notice-info') }, statusChip(x.status), ' ', msg));
   }
 
   function render() {

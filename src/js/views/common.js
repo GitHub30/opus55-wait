@@ -1,6 +1,7 @@
 import { h, icon } from '../dom.js';
 import { t, L, lang, langHref } from '../i18n.js';
 import { catById, counterById } from '../core.js';
+import { getConn, setConn } from '../store.js';
 
 export const storeTitle = (state) => state?.settings.storeName || t('app.defaultStore');
 export const catName = (state, id) => L(catById(state, id)?.name) || '—';
@@ -23,8 +24,19 @@ export function connBadge(store) {
 /** Banner for blocking connection problems; returns null when all is fine. */
 export function connProblem(store) {
   if (store.mode !== 'cloud') return null;
-  if (store.status === 'gone') return h('div', { class: 'notice notice-danger', role: 'alert' }, icon('alert'), t('conn.goneLong'));
-  if (store.status === 'bad_key') return h('div', { class: 'notice notice-danger', role: 'alert' }, icon('alert'), t('conn.badKeyLong'));
+  if (store.status === 'gone' || store.status === 'bad_key') {
+    const own = getConn();
+    const box = h('div', { class: 'notice notice-danger', role: 'alert' }, icon('alert'), h('span', null, t(store.status === 'gone' ? 'conn.goneLong' : 'conn.badKeyLong')));
+    if (own.mode === 'cloud' && own.room === store.room) {
+      const b = h('button', { type: 'button', class: 'btn btn-sm btn-ghost' }, icon('device'), t('conn.toLocal'));
+      b.addEventListener('click', () => {
+        setConn({ mode: 'local' });
+        dispatchEvent(new HashChangeEvent('hashchange'));
+      });
+      box.append(b);
+    }
+    return box;
+  }
   if (store.status === 'offline' || store.status === 'reconnecting') return h('div', { class: 'notice notice-warn', role: 'status' }, icon('cloud-off'), t('conn.offlineLong'));
   return null;
 }
@@ -69,10 +81,26 @@ export function noAccess() {
   );
 }
 
-export function preserveFocus(container, render) {
-  const key = document.activeElement?.dataset?.k;
+let pendingKey = '';
+/** Remember which control had focus before it gets disabled / re-rendered. */
+export function rememberFocus(el) {
+  if (el && el === document.activeElement && el.dataset?.k) pendingKey = el.dataset.k;
+}
+
+/** Re-renders while keeping keyboard focus on the "same" control (matched by data-k).
+ * If that control is gone, focus moves to `fallback` instead of being lost to <body>. */
+export function preserveFocus(container, render, fallback) {
+  const active = document.activeElement;
+  const lost = !active || active === document.body;
+  const within = !!active && container.contains(active) && active !== container;
+  const key = (within ? active.dataset?.k : '') || (lost ? pendingKey : '');
+  const inside = !!key || within;
+  pendingKey = '';
   render();
-  if (key) container.querySelector(`[data-k="${CSS.escape(key)}"]`)?.focus({ preventScroll: true });
+  if (!inside) return;
+  const el = key ? container.querySelector(`[data-k="${CSS.escape(key)}"]`) : null;
+  if (el && !el.disabled) el.focus({ preventScroll: true });
+  else if (fallback && !container.contains(document.activeElement)) fallback.focus({ preventScroll: true });
 }
 
 export async function copyText(text) {

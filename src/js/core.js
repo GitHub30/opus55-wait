@@ -4,7 +4,7 @@
 
 export const LANGS = ['ja', 'en', 'zh', 'ko', 'vi'];
 export const STATUSES = ['waiting', 'called', 'done', 'noshow', 'cancelled'];
-export const MAX_TICKETS = 3000;
+export const MAX_TICKETS = 2000;
 export const MAX_CATEGORIES = 12;
 export const MAX_COUNTERS = 24;
 const HOUR = 3600000;
@@ -69,6 +69,7 @@ export const DEFAULT_SETTINGS = {
   nearAlert: 3,
   dailyReset: true,
   remoteJoin: false,
+  pin: '',
   tz: 'Asia/Tokyo',
 };
 
@@ -88,6 +89,8 @@ export function int(v, min, max, def) {
 }
 const bool = (v, def) => (typeof v === 'boolean' ? v : def);
 const ID_RE = /^[a-z0-9_-]{1,16}$/;
+// Rejects ids that collide with Object.prototype members (e.g. __proto__, constructor).
+const okId = (id) => typeof id === 'string' && ID_RE.test(id) && !(id in Object.prototype);
 
 export function randomId(len = 16) {
   const abc = 'abcdefghijkmnopqrstuvwxyz23456789'; // no l/1/0 for readability
@@ -149,6 +152,8 @@ export function sanitizeSettings(input, prev = DEFAULT_SETTINGS) {
   s.nearAlert = int(i.nearAlert ?? p.nearAlert, 0, 20, 3);
   s.dailyReset = bool(i.dailyReset, bool(p.dailyReset, true));
   s.remoteJoin = bool(i.remoteJoin, bool(p.remoteJoin, false));
+  const pin = 'pin' in i ? i.pin : p.pin;
+  s.pin = typeof pin === 'string' && /^\d{4,8}$/.test(pin) ? pin : '';
   s.tz = validTz(i.tz) ? i.tz : validTz(p.tz) ? p.tz : 'UTC';
 
   const rawCats = Array.isArray(i.categories) ? i.categories : Array.isArray(p.categories) ? p.categories : [];
@@ -156,7 +161,7 @@ export function sanitizeSettings(input, prev = DEFAULT_SETTINGS) {
   s.categories = [];
   for (const c of rawCats.slice(0, MAX_CATEGORIES)) {
     if (!c || typeof c !== 'object') continue;
-    let id = typeof c.id === 'string' && ID_RE.test(c.id) && !seen.has(c.id) ? c.id : randomId(6);
+    let id = okId(c.id) && !seen.has(c.id) ? c.id : randomId(6);
     seen.add(id);
     const name = sanitizeName(c.name);
     if (!Object.keys(name).length) continue;
@@ -178,7 +183,7 @@ export function sanitizeSettings(input, prev = DEFAULT_SETTINGS) {
   s.counters = [];
   for (const c of rawCounters.slice(0, MAX_COUNTERS)) {
     if (!c || typeof c !== 'object') continue;
-    const id = typeof c.id === 'string' && ID_RE.test(c.id) && !seenC.has(c.id) ? c.id : randomId(6);
+    const id = okId(c.id) && !seenC.has(c.id) ? c.id : randomId(6);
     seenC.add(id);
     const name = sanitizeName(c.name);
     if (Object.keys(name).length) s.counters.push({ id, name });
@@ -223,11 +228,12 @@ export function normalizeState(raw, now = Date.now()) {
       doneAt: t.doneAt ? int(t.doneAt, 0, 9e15, 0) : 0,
       counter: typeof t.counter === 'string' ? str(t.counter, 16) : '',
       calls: int(t.calls, 0, 999, 0),
+      by: catIds.has(t.by) ? t.by : '',
     });
   }
   const seq = {};
   if (raw.seq && typeof raw.seq === 'object') {
-    for (const [k, v] of Object.entries(raw.seq)) if (/^[a-z0-9_-]{1,16}$/.test(k)) seq[k] = int(v, 0, 999999, 0);
+    for (const [k, v] of Object.entries(raw.seq)) if (okId(k)) seq[k] = int(v, 0, 999999, 0);
   }
   return {
     v: 1,
@@ -283,7 +289,9 @@ export function intervalMs(state, catId) {
   if (state.iv && state.iv[catId]) return state.iv[catId];
   const cat = catById(state, catId);
   const fallback = (cat ? cat.minutes : 5) * 60000;
-  const relevant = (t) => t.calledAt && (t.cat === catId || (cat?.flex ? false : isFlex(state, t.cat)));
+  // A call belongs to the category that made it (`by`); flexible tickets called
+  // by another category must not speed up this category's estimate.
+  const relevant = (t) => t.calledAt && (t.by ? t.by === catId : t.cat === catId);
   const times = state.tickets.filter(relevant).map((t) => t.calledAt).sort((a, b) => a - b).slice(-9);
   const gaps = [];
   for (let k = 1; k < times.length; k++) {
@@ -302,9 +310,18 @@ export function estimateMin(state, ticket) {
   return Math.ceil((ahead * intervalMs(state, ticket.cat)) / 60000);
 }
 
+/** Groups a new ticket in this category would have ahead of it (mirrors aheadOf). */
+export function queueLength(state, catId) {
+  if (!isFlex(state, catId)) return waitingList(state, catId).length;
+  const waiting = state.tickets.filter((t) => t.status === 'waiting');
+  const flexN = waiting.filter((t) => isFlex(state, t.cat)).length;
+  const fixed = state.settings.categories.filter((c) => !c.flex && !c.paused);
+  if (!fixed.length) return flexN;
+  return flexN + Math.min(...fixed.map((c) => waiting.filter((t) => t.cat === c.id).length));
+}
+
 export function categoryEstimateMin(state, catId) {
-  const n = waitingList(state, catId).length;
-  return Math.ceil((n * intervalMs(state, catId)) / 60000);
+  return Math.ceil((queueLength(state, catId) * intervalMs(state, catId)) / 60000);
 }
 
 export function stats(state) {
@@ -354,9 +371,9 @@ export function publicView(state) {
     pub: true,
     rev: state.rev,
     day: state.day,
-    settings: state.settings,
     seq: {},
     tickets: [...live, ...recent].map(pick),
+    settings: { ...state.settings, pin: '' },
     iv,
     served: st.done,
   };
@@ -448,6 +465,7 @@ export function applyOp(input, op, now = Date.now()) {
         doneAt: 0,
         counter: '',
         calls: 0,
+        by: '',
       };
       state.tickets.push(ticket);
       prune(state);
@@ -467,6 +485,7 @@ export function applyOp(input, op, now = Date.now()) {
       t.callAt = now;
       t.calls = 1;
       t.counter = counterArg(state, op.counter);
+      t.by = op.cat && catById(state, op.cat) ? op.cat : t.cat;
       result = { ticket: { ...t } };
       break;
     }
@@ -495,13 +514,14 @@ export function applyOp(input, op, now = Date.now()) {
       break;
     }
     case 'requeue': {
-      const t = need(state, op.id, ['called', 'noshow', 'cancelled']);
+      const t = need(state, op.id, ['called', 'done', 'noshow', 'cancelled']);
       t.status = 'waiting';
       t.calledAt = 0;
       t.callAt = 0;
       t.doneAt = 0;
       t.calls = 0;
       t.counter = '';
+      t.by = '';
       result = { ticket: { ...t } };
       break;
     }
@@ -520,6 +540,14 @@ export function applyOp(input, op, now = Date.now()) {
       for (const t of state.tickets) if (!ids.has(t.cat)) t.cat = fallback;
       const cids = new Set(state.settings.counters.map((c) => c.id));
       for (const t of state.tickets) if (t.counter && !cids.has(t.counter)) t.counter = '';
+      if (state.settings.numbering !== s.numbering) {
+        const seq = {};
+        for (const t of state.tickets) {
+          const key = state.settings.numbering === 'category' ? t.cat : '_';
+          seq[key] = Math.max(seq[key] || 0, t.n);
+        }
+        state.seq = seq;
+      }
       state.day = dayKey(now, state.settings.tz);
       break;
     }

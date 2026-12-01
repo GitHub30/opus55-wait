@@ -49,7 +49,7 @@ export function clear(el) {
 export function toast(message, kind = 'info', ms = 3200) {
   const box = document.getElementById('toasts');
   if (!box) return;
-  const el = h('div', { class: `toast toast-${kind}`, role: kind === 'error' ? 'alert' : 'status' }, message);
+  const el = h('div', { class: `toast toast-${kind}`, role: kind === 'error' ? 'alert' : null }, message);
   box.append(el);
   setTimeout(() => {
     el.classList.add('out');

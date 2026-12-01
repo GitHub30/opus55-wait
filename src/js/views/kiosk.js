@@ -1,10 +1,10 @@
-import { h, icon, clear, keepAwake, confirmDialog, toast } from '../dom.js';
+import { h, icon, clear, keepAwake, confirmDialog, dialog, toast, field } from '../dom.js';
 import { t, L, lang, fmtTime, fmtWait, langHref } from '../i18n.js';
-import { waitingList, aheadOf, estimateMin, categoryEstimateMin, LANGS } from '../core.js';
-import { storeTitle, catName, errMsg, connProblem, loadingView, noAccess, shareUrl } from './common.js';
+import { waitingList, aheadOf, estimateMin, categoryEstimateMin, queueLength, LANGS } from '../core.js';
+import { storeTitle, catName, errMsg, connProblem, loadingView, noAccess, shareUrl, preserveFocus } from './common.js';
 import { unlockAudio } from '../sound.js';
 
-const LANG_NAMES = { ja: '日本語', en: 'English', zh: '中文', ko: '한국어', vi: 'Tiếng Việt' };
+const LANG_NAMES = { ja: '日本語', en: 'English', zh: '简体中文', ko: '한국어', vi: 'Tiếng Việt' };
 const IDLE_MS = 60000;
 const DONE_MS = 30000;
 
@@ -21,9 +21,9 @@ export default function mount(root, ctx) {
   const clock = h('time', { class: 'kiosk-clock' });
   const title = h('h1', { class: 'kiosk-store' });
   const notice = h('p', { class: 'kiosk-notice', hidden: true });
-  const body = h('div', { class: 'kiosk-body', 'aria-live': 'polite' });
+  const body = h('div', { class: 'kiosk-body' });
   const problem = h('div', { class: 'problem-slot' });
-  const exitBtn = h('button', { type: 'button', class: 'kiosk-exit', 'aria-label': t('kiosk.exit'), title: t('kiosk.exitHint') }, icon('logout'));
+  const exitBtn = h('button', { type: 'button', class: 'kiosk-exit', 'aria-label': t('kiosk.exit'), title: t('kiosk.exit') }, icon('logout'));
   const fsBtn = h('button', { type: 'button', class: 'kiosk-exit', 'aria-label': t('fs.enter'), title: t('fs.enter') }, icon('expand'));
   fsBtn.addEventListener('click', () => ctx.enterFullscreen());
   if (!document.fullscreenEnabled) fsBtn.hidden = true;
@@ -44,17 +44,30 @@ export default function mount(root, ctx) {
     h('footer', { class: 'kiosk-foot' }, langs),
   );
 
-  // Long-press (1.2 s) to leave kiosk mode so customers do not exit by accident.
-  let pressTimer = 0;
-  const leave = () => ctx.go('staff');
-  exitBtn.addEventListener('pointerdown', () => {
-    pressTimer = setTimeout(leave, 1200);
-  });
-  ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => exitBtn.addEventListener(ev, () => clearTimeout(pressTimer)));
-  exitBtn.addEventListener('keydown', async (e) => {
-    if (e.key !== 'Enter' && e.key !== ' ') return;
-    e.preventDefault();
-    if (await confirmDialog(t('kiosk.exit'), t('kiosk.exitConfirm'), t('kiosk.exit'), t('common.cancel'))) leave();
+  // Leaving kiosk mode: a kiosk-only cloud device just goes home (it has no
+  // staff access); a device holding the full queue asks for the staff PIN if set.
+  exitBtn.addEventListener('click', async () => {
+    const pin = store.state?.settings.pin;
+    if (store.role === 'kiosk') {
+      if (await confirmDialog(t('kiosk.exit'), t('kiosk.exitConfirm'), t('kiosk.exit'), t('common.cancel'))) ctx.go('');
+      return;
+    }
+    if (pin) {
+      const input = h('input', { type: 'password', inputmode: 'numeric', autocomplete: 'off', maxlength: 8, required: true });
+      const v = await dialog({
+        title: t('kiosk.pinTitle'),
+        body: field(t('kiosk.pinLabel'), input),
+        actions: [
+          { label: t('common.cancel'), value: 'cancel', class: 'btn-ghost', novalidate: true },
+          { label: t('kiosk.exit'), value: 'ok', class: 'btn-primary' },
+        ],
+        onOpen: () => input.focus(),
+      });
+      if (v !== 'ok') return;
+      if (input.value !== pin) return toast(t('kiosk.pinWrong'), 'error');
+      return ctx.go('staff');
+    }
+    if (await confirmDialog(t('kiosk.exit'), t('kiosk.exitConfirm'), t('kiosk.exit'), t('common.cancel'))) ctx.go('staff');
   });
 
   function tickClock() {
@@ -68,6 +81,7 @@ export default function mount(root, ctx) {
   }
 
   function restart() {
+    if (ctx.applyUpdate?.()) return; // a new version is waiting: reload now, between customers
     step = 'start';
     pick = { cat: '', party: 1, name: '' };
     issued = null;
@@ -103,13 +117,19 @@ export default function mount(root, ctx) {
       doneTimer = setTimeout(restart, DONE_MS);
     } catch (e) {
       toast(errMsg(e), 'error', 5000);
+      // Never leave the previous customer's choices (e.g. their name) for the next one.
       step = 'start';
+      pick = { cat: '', party: 1, name: '' };
     }
     render();
   }
 
   function stepHeader(text, back) {
-    const els = [h('h2', { class: 'kiosk-q' }, text)];
+    const q = h('h2', { class: 'kiosk-q', tabindex: '-1' }, text);
+    setTimeout(() => {
+      if (!body.contains(document.activeElement) || document.activeElement.tagName === 'H2') q.focus({ preventScroll: true });
+    }, 30);
+    const els = [q];
     if (back) {
       const b = h('button', { type: 'button', class: 'btn btn-ghost kiosk-back' }, icon('back'), t('common.back'));
       b.addEventListener('click', () => {
@@ -129,7 +149,7 @@ export default function mount(root, ctx) {
       clear(body).append(connProblem(store) || loadingView());
       return;
     }
-    if (store.mode === 'cloud' && !store.isAdmin) {
+    if (store.mode === 'cloud' && !store.canIssue) {
       root.replaceChildren(noAccess());
       return;
     }
@@ -139,8 +159,12 @@ export default function mount(root, ctx) {
     notice.hidden = !s.notice;
     const p = connProblem(store);
     if (p) problem.append(p);
-    clear(body);
     resetIdle();
+    preserveFocus(body, () => renderStep(st, s));
+  }
+
+  function renderStep(st, s) {
+    clear(body);
 
     if (step === 'issuing') return body.append(loadingView());
     if (step === 'done' && issued) return body.append(doneView());
@@ -153,7 +177,7 @@ export default function mount(root, ctx) {
     if (step === 'start') {
       const cats = openCats();
       const total = waitingList(st).length;
-      const startBtn = h('button', { type: 'button', class: 'kiosk-start' }, icon('ticket', 'i i-xl'), h('span', { class: 'kiosk-start-label' }, t('kiosk.take')), h('span', { class: 'kiosk-start-sub' }, t('kiosk.waitingNow', { n: total })));
+      const startBtn = h('button', { type: 'button', class: 'kiosk-start', 'data-k': 'start' }, icon('ticket', 'i i-xl'), h('span', { class: 'kiosk-start-label' }, t('kiosk.take')), h('span', { class: 'kiosk-start-sub' }, t('kiosk.waitingNow', { n: total })));
       startBtn.addEventListener('click', () => {
         unlockAudio();
         if (cats.length === 1) {
@@ -168,7 +192,7 @@ export default function mount(root, ctx) {
     if (step === 'cat') {
       const grid = h('div', { class: 'kiosk-grid' });
       for (const c of openCats()) {
-        const n = waitingList(st, c.id).length;
+        const n = queueLength(st, c.id);
         const b = h(
           'button',
           { type: 'button', class: 'kiosk-choice' },
@@ -202,14 +226,14 @@ export default function mount(root, ctx) {
     }
 
     if (step === 'name') {
-      const input = h('input', { type: 'text', id: 'kiosk-name', maxlength: 40, autocomplete: 'off', enterkeyhint: 'done', class: 'kiosk-input' });
+      const input = h('input', { type: 'text', id: 'kiosk-name', maxlength: 40, autocomplete: 'off', enterkeyhint: 'done', class: 'kiosk-input', 'aria-describedby': 'kiosk-name-hint' });
       input.value = pick.name;
       const form = h(
         'form',
         { class: 'kiosk-name' },
         h('label', { for: 'kiosk-name' }, t('kiosk.nameLabel')),
         input,
-        h('p', { class: 'hint' }, t('kiosk.nameHint')),
+        h('p', { class: 'hint', id: 'kiosk-name-hint' }, t('kiosk.nameHint')),
         h('div', { class: 'row gap center' }, h('button', { type: 'button', class: 'btn btn-ghost btn-lg', value: 'skip' }, t('kiosk.skip')), h('button', { type: 'submit', class: 'btn btn-primary btn-lg' }, icon('ticket'), t('kiosk.issue'))),
       );
       form.querySelector('[value="skip"]').addEventListener('click', () => {

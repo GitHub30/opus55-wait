@@ -29,7 +29,12 @@ createServer(async (req, res) => {
   }
   let file = null;
   if (url.pathname.startsWith(BASE)) {
-    let p = normalize(decodeURIComponent(url.pathname.slice(BASE.length)));
+    let p = '';
+    try {
+      p = normalize(decodeURIComponent(url.pathname.slice(BASE.length)));
+    } catch {
+      p = '\0';
+    }
     if (p.startsWith('..')) p = '';
     file = join(ROOT, p);
     try {

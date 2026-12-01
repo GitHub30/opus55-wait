@@ -153,3 +153,61 @@ test('stats and dayKey', () => {
   assert.equal(dayKey(T0, 'Asia/Tokyo'), '2026-12-01');
   assert.equal(waitingList(state).length, 1);
 });
+
+// ---- regressions found in the adversarial review ----
+import { queueLength, categoryEstimateMin } from '../src/js/core.js';
+
+test('flex ("either") queue length mirrors aheadOf', () => {
+  let s = createState('restaurant', {}, T0);
+  for (let i = 0; i < 5; i++) s = applyOp(s, { type: 'issue', cat: 'table', src: 'kiosk' }, T0 + i).state;
+  for (let i = 0; i < 5; i++) s = applyOp(s, { type: 'issue', cat: 'counter', src: 'kiosk' }, T0 + 10 + i).state;
+  assert.equal(queueLength(s, 'any'), 5);
+  const flex = applyOp(s, { type: 'issue', cat: 'any', src: 'kiosk' }, T0 + 100);
+  assert.equal(aheadOf(flex.state, flex.state.tickets.at(-1)), 5);
+  assert.ok(categoryEstimateMin(s, 'any') > 0);
+});
+
+test('calls made by another category do not skew estimates', () => {
+  let s = createState('restaurant', {}, T0);
+  for (let i = 0; i < 12; i++) s = applyOp(s, { type: 'issue', cat: i < 6 ? 'table' : 'any', src: 'kiosk' }, T0 + i).state;
+  for (let i = 0; i < 4; i++) s = applyOp(s, { type: 'call', cat: 'table' }, T0 + 600000 * (i + 1)).state; // tables every 10 min
+  const before = intervalMs(s, 'table');
+  for (let i = 0; i < 6; i++) s = applyOp(s, { type: 'call', cat: 'counter' }, T0 + 2400000 + 60000 * (i + 1)).state;
+  assert.equal(intervalMs(s, 'table'), before);
+});
+
+test('switching numbering mode never reissues a number', () => {
+  let s = createState('office', {}, T0);
+  s = applyOp(s, { type: 'settings', patch: { numbering: 'shared' } }, T0).state;
+  for (let i = 0; i < 3; i++) s = applyOp(s, { type: 'issue', cat: 'a', src: 'kiosk' }, T0 + i).state;
+  s = applyOp(s, { type: 'settings', patch: { numbering: 'category' } }, T0 + 5).state;
+  const r = applyOp(s, { type: 'issue', cat: 'a', src: 'kiosk' }, T0 + 6);
+  assert.equal(r.result.ticket.no, 'A004');
+});
+
+test('finished tickets can be put back in line', () => {
+  let s = createState('general', {}, T0);
+  s = applyOp(s, { type: 'issue', cat: 'main', src: 'kiosk' }, T0).state;
+  const id = s.tickets[0].id;
+  s = applyOp(s, { type: 'call', id }, T0 + 1).state;
+  s = applyOp(s, { type: 'done', id }, T0 + 2).state;
+  assert.equal(applyOp(s, { type: 'requeue', id }, T0 + 3).state.tickets[0].status, 'waiting');
+});
+
+test('prototype-named ids are rejected and the PIN never reaches viewers', () => {
+  const st = sanitizeSettings({ categories: [{ id: '__proto__', name: 'A' }, { id: 'constructor', name: 'B' }], pin: '1234' });
+  assert.ok(st.categories.every((c) => c.id !== '__proto__' && c.id !== 'constructor'));
+  assert.equal(st.pin, '1234');
+  assert.equal(sanitizeSettings({ pin: '12a4' }).pin, '');
+  const s = createState('general', { pin: '9876' }, T0);
+  assert.equal(publicView(s).settings.pin, '');
+  assert.equal(s.settings.pin, '9876');
+});
+
+test('partial settings patches keep other fields', () => {
+  let s = createState('general', { storeName: 'A' }, T0);
+  s = applyOp(s, { type: 'settings', patch: { open: false } }, T0).state;
+  s = applyOp(s, { type: 'settings', patch: { storeName: 'B' } }, T0).state;
+  assert.equal(s.settings.open, false);
+  assert.equal(s.settings.storeName, 'B');
+});

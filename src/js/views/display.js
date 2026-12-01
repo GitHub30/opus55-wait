@@ -12,6 +12,7 @@ export default function mount(root, ctx) {
   let primed = false;
   const queue = [];
   let speaking = false;
+  let alive = true;
 
   const title = h('h1', { class: 'disp-store' });
   const clock = h('time', { class: 'disp-clock' });
@@ -84,7 +85,7 @@ export default function mount(root, ctx) {
     if (p) problem.append(p);
     const s = st.settings;
     title.textContent = storeTitle(st);
-    notice.textContent = s.open ? s.notice : [t('kiosk.closed'), s.notice].filter(Boolean).join(' ／ ');
+    notice.textContent = s.open ? s.notice : [t('kiosk.closed'), s.notice].filter(Boolean).join(' · ');
     notice.hidden = !notice.textContent;
     updateSoundBtn();
     renderQr();
@@ -124,11 +125,14 @@ export default function mount(root, ctx) {
       );
     }
 
-    // detect new calls / recalls
-    for (const x of calledList(st)) {
+    // Detect new calls / recalls. Compare against the newest call in the data
+    // (server time), not this device's clock, so a skewed clock can't mute calls.
+    const all = calledList(st);
+    const newest = all.reduce((m, x) => Math.max(m, x.callAt), 0);
+    for (const x of all) {
       const k = x.no + '@' + x.createdAt;
       const prev = seen.get(k) || 0;
-      if (primed && x.callAt > prev && now - x.callAt < 60000) enqueue(x, st);
+      if (primed && x.callAt > prev && newest - x.callAt < 60000) enqueue(x, st);
       seen.set(k, x.callAt);
     }
     primed = true;
@@ -143,11 +147,11 @@ export default function mount(root, ctx) {
 
   async function drain() {
     speaking = true;
-    while (queue.length) {
+    while (queue.length && alive) {
       const { x, text, s, where } = queue.shift();
       showPopup(x.no, where);
-      if (s.chime) await chime();
-      if (s.voice) await speak(text, lang);
+      if (s.chime && alive) await chime();
+      if (s.voice && alive) await speak(text, lang);
       await new Promise((r) => setTimeout(r, 1500));
     }
     popup.hidden = true;
@@ -173,6 +177,8 @@ export default function mount(root, ctx) {
   const release = keepAwake();
   render();
   return () => {
+    alive = false;
+    queue.length = 0;
     off();
     clearInterval(timer);
     release();

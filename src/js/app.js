@@ -1,8 +1,9 @@
 // Entry point: theme, language menu, fullscreen, install, service worker and
 // the hash router that lazy-loads each screen.
 import { t, lang, langHref, root } from './i18n.js';
-import { $, h, toast } from './dom.js';
-import { getConn, setConn, openStore, validRoom, validKey, hasLocalState, myTickets } from './store.js';
+import { $, $$, h, toast, confirmDialog } from './dom.js';
+let S = null; // store module, loaded on demand
+const loadStore = async () => (S ??= await import('./store.js'));
 
 const VIEWS = {
   setup: () => import('./views/setup.js'),
@@ -48,15 +49,38 @@ $('#theme-btn')?.addEventListener('click', () => {
 applyTheme(currentTheme());
 
 // ---------- language ----------
+// Picking from the opened list switches immediately; keyboard users browse with
+// the arrow keys and confirm with Enter (no navigation on mere arrow keys, WCAG 3.2.2).
 const sel = $('#lang-select');
-sel?.addEventListener('change', () => {
+let browsingByKeys = false;
+const switchLang = () => {
+  if (!sel || sel.value === lang) return;
   try {
     localStorage.setItem('mb:lang', sel.value);
   } catch {
     /* ignore */
   }
   location.assign(langHref(sel.value) + location.search + location.hash);
+};
+sel?.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    switchLang();
+  } else if (e.key.startsWith('Arrow') || e.key === 'Home' || e.key === 'End' || e.key.length === 1) browsingByKeys = true;
 });
+sel?.addEventListener('change', () => {
+  if (!browsingByKeys) switchLang();
+});
+sel?.addEventListener('blur', () => {
+  browsingByKeys = false;
+  sel.value = lang;
+});
+// The last language page visited is where the installed app opens next time.
+try {
+  if (!new URLSearchParams(location.search).has('source')) localStorage.setItem('mb:lang', lang);
+} catch {
+  /* ignore */
+}
 
 // ---------- fullscreen ----------
 const fsBtn = $('#fs-btn');
@@ -65,7 +89,6 @@ if (fsBtn && document.fullscreenEnabled) {
   const sync = () => {
     const on = !!document.fullscreenElement;
     fsBtn.setAttribute('aria-pressed', String(on));
-    fsBtn.setAttribute('aria-label', t(on ? 'fs.exit' : 'fs.enter'));
     fsBtn.title = t(on ? 'fs.exit' : 'fs.enter');
     fsBtn.querySelector('use')?.setAttribute('href', on ? '#i-shrink' : '#i-expand');
   };
@@ -124,6 +147,7 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
     navigator.serviceWorker
       .register(root + 'sw.js', { scope: root })
       .then((reg) => {
+        if (reg.waiting && navigator.serviceWorker.controller) showUpdate(reg.waiting);
         reg.addEventListener('updatefound', () => {
           const w = reg.installing;
           w?.addEventListener('statechange', () => {
@@ -141,13 +165,26 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   });
 }
 let updateRequested = false;
+let waitingWorker = null;
+/** Applies a waiting update (reloads the page). The kiosk calls this when idle. */
+export function applyUpdate() {
+  if (!waitingWorker) return false;
+  updateRequested = true;
+  waitingWorker.postMessage('skipWaiting');
+  waitingWorker = null;
+  return true;
+}
 function showUpdate(worker) {
+  waitingWorker = worker;
+  // Unattended screens update themselves at a quiet moment instead of showing a prompt.
+  const v = document.body.dataset.view;
+  if (v === 'display') return applyUpdate();
+  if (v === 'kiosk') return;
   const box = $('#toasts');
   const btn = h('button', { class: 'btn btn-sm btn-primary', type: 'button' }, t('pwa.reload'));
-  const el = h('div', { class: 'toast toast-info', role: 'status' }, h('span', null, t('pwa.update')), btn);
+  const el = h('div', { class: 'toast toast-info' }, h('span', null, t('pwa.update')), btn);
   btn.addEventListener('click', () => {
-    updateRequested = true;
-    worker.postMessage('skipWaiting');
+    applyUpdate();
     el.remove();
   });
   box?.append(el);
@@ -173,12 +210,21 @@ export function go(view, arg, params) {
   location.hash = '#/' + [view, arg].filter(Boolean).map(encodeURIComponent).join('/') + q;
 }
 
-function resolveConn(route) {
+async function resolveConn(route) {
   const p = route.params;
   const ticket = route.view === 'ticket' ? route.arg : '';
+  const { getConn, setConn, validRoom, validKey } = await loadStore();
   if (validRoom(p.room)) {
     if (validKey(p.key)) {
-      // A staff invite link: remember it on this device and drop the key from the URL.
+      // A staff / kiosk invite link: remember it on this device and drop the key from the URL.
+      const own = getConn();
+      if (own.mode === 'cloud' && (own.room !== p.room || own.key !== p.key)) {
+        const ok = await confirmDialog(t('conn.switchTitle'), t('conn.switchBody'), t('conn.switchOk'), t('common.cancel'), true);
+        if (!ok) {
+          history.replaceState(null, '', location.pathname + location.search + '#/');
+          return null;
+        }
+      }
       setConn({ mode: 'cloud', room: p.room, key: p.key });
       const clean = new URLSearchParams(p);
       clean.delete('key');
@@ -196,15 +242,39 @@ function resolveConn(route) {
 
 let unmount = null;
 let navSeq = 0;
+let lastHash = location.hash;
 const app = $('#app');
 
+// Skip link: move focus to <main> without touching the hash (the hash is the router).
+$('.skip')?.addEventListener('click', (e) => {
+  e.preventDefault();
+  const main = $('#main');
+  main.setAttribute('tabindex', '-1');
+  main.focus();
+});
+
 async function route() {
+  // In-page anchors on the landing page (#how, #faq ...) are not routes.
+  if (location.hash && !location.hash.startsWith('#/') && (document.body.dataset.view || 'home') === 'home') {
+    lastHash = location.hash;
+    return;
+  }
+  // Let a screen veto leaving (e.g. unsaved settings).
+  if (unmount?.canLeave && !unmount.canLeave()) {
+    history.replaceState(null, '', lastHash || '#/');
+    return;
+  }
+  lastHash = location.hash;
   const seq = ++navSeq;
   const r = parseHash();
   const view = VIEWS[r.view] ? r.view : '';
   unmount?.();
   unmount = null;
   document.body.dataset.view = view || 'home';
+  for (const a of $$('.topnav a')) {
+    if (a.getAttribute('href') === '#/' + view) a.setAttribute('aria-current', 'page');
+    else a.removeAttribute('aria-current');
+  }
 
   if (!view) {
     app.hidden = true;
@@ -214,8 +284,10 @@ async function route() {
     return;
   }
 
-  const conn = view === 'setup' ? { mode: 'local' } : resolveConn(r);
-  if (conn.mode === 'local' && view !== 'setup' && view !== 'ticket' && !hasLocalState()) {
+  const conn = view === 'setup' ? { mode: 'local' } : await resolveConn(r);
+  if (seq !== navSeq) return;
+  if (!conn) return route();
+  if (conn.mode === 'local' && view !== 'setup' && view !== 'ticket' && !(await loadStore()).hasLocalState()) {
     location.replace('#/setup' + (view !== 'staff' ? '?next=' + view : ''));
     return;
   }
@@ -230,10 +302,10 @@ async function route() {
     return;
   }
   if (seq !== navSeq) return;
-  const store = view === 'setup' ? null : openStore(conn);
+  const store = view === 'setup' ? null : (await loadStore()).openStore(conn);
   app.replaceChildren();
   document.title = `${t('title.' + view)} | ${t('app.name')}`;
-  unmount = mod.default(app, { store, route: r, conn, go, enterFullscreen }) || null;
+  unmount = mod.default(app, { store, route: r, conn, go, enterFullscreen, applyUpdate }) || null;
   const heading = app.querySelector('h1, h2');
   if (heading && !app.contains(document.activeElement)) {
     heading.setAttribute('tabindex', '-1');
@@ -245,7 +317,12 @@ async function route() {
 function renderMyTickets() {
   const box = $('#my-tickets');
   if (!box) return;
-  const list = myTickets();
+  let list = [];
+  try {
+    list = JSON.parse(localStorage.getItem('mb:tickets') || '[]').filter((x) => x && typeof x.id === 'string' && typeof x.no === 'string');
+  } catch {
+    /* ignore */
+  }
   box.hidden = !list.length;
   if (!list.length) return box.replaceChildren();
   box.replaceChildren(

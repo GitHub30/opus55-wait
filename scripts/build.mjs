@@ -36,7 +36,18 @@ const js = await build({
 const appJs = relative(OUT, Object.keys(js.metafile.outputs).find((f) => js.metafile.outputs[f].entryPoint === 'src/js/app.js'));
 
 // ---------- CSS ----------
-const css = (await transform(readFileSync('src/css/app.css', 'utf8'), { loader: 'css', minify: true, target: TARGET })).code.trim();
+// light-dark() needs Safari 17.5 / Chrome 123. Older kiosk tablets get the same
+// palette through classic prefers-color-scheme + [data-theme] overrides.
+function lowerLightDark(src) {
+  const dark = [];
+  const out = src.replace(/(--[\w-]+):\s*light-dark\(\s*([^,]+?)\s*,\s*([^)]+?)\s*\);/g, (m, name, a, b) => {
+    dark.push(`${name}: ${b};`);
+    return `${name}: ${a};`;
+  });
+  const block = dark.join(' ');
+  return `${out}\n@media (prefers-color-scheme: dark) { :root:not([data-theme='light']) { ${block} } }\n:root[data-theme='dark'] { ${block} }\n`;
+}
+const css = (await transform(lowerLightDark(readFileSync('src/css/app.css', 'utf8')), { loader: 'css', minify: true, target: TARGET })).code.trim();
 
 // ---------- theme bootstrap (runs before first paint, hashed for CSP) ----------
 const themeCode = "try{var t=localStorage.getItem('mb:theme');if(t==='light'||t==='dark')document.documentElement.dataset.theme=t}catch(e){}";
@@ -85,19 +96,26 @@ for (const l of LANGS) {
   const dir = join(OUT, meta.path);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, 'index.html'), html);
+}
+
+// One manifest for all languages: a single installable app whose start page
+// redirects to the language the user last used (see app.js).
+{
+  const d = dicts.ja;
+  const root = './';
 
   const shortcuts = [
     ['staff', 'title.staff'],
     ['kiosk', 'title.kiosk'],
     ['display', 'title.display'],
     ['status', 'title.status'],
-  ].map(([v, k]) => ({ name: d[k], short_name: d[k], url: `./#/${v}`, icons: [{ src: `${root}img/icon-96.png`, sizes: '96x96', type: 'image/png' }] }));
+  ].map(([v, k]) => ({ name: d[k], short_name: d[k], url: `./?source=pwa#/${v}`, icons: [{ src: `${root}img/icon-96.png`, sizes: '96x96', type: 'image/png' }] }));
   const manifest = {
     id: '/opus55-wait/',
-    name: `Machiban — ${d['meta.ogTitle'].split('—').pop().trim()}`,
+    name: 'Machiban（マチバン）順番待ち',
     short_name: 'Machiban',
     description: d['meta.description'],
-    lang: meta.html,
+    lang: 'ja',
     dir: 'ltr',
     start_url: './?source=pwa',
     scope: root,
@@ -105,7 +123,7 @@ for (const l of LANGS) {
     display_override: ['fullscreen', 'standalone', 'minimal-ui'],
     orientation: 'any',
     background_color: '#f5f6fb',
-    theme_color: '#4338ca',
+    theme_color: '#f5f6fb',
     categories: ['business', 'productivity', 'utilities'],
     icons: [
       { src: `${root}img/icon-192.png`, sizes: '192x192', type: 'image/png', purpose: 'any' },
@@ -121,13 +139,13 @@ for (const l of LANGS) {
     launch_handler: { client_mode: 'focus-existing' },
     prefer_related_applications: false,
   };
-  writeFileSync(join(dir, 'manifest.webmanifest'), JSON.stringify(manifest, null, 2));
+  writeFileSync(join(OUT, 'manifest.webmanifest'), JSON.stringify(manifest, null, 2));
 }
 
 // ---------- 404 ----------
 writeFileSync(
   join(OUT, '404.html'),
-  `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>404 | Machiban</title><style>${css}</style></head><body><main class="page narrow center" style="padding-top:15vh"><h1 class="page-title">404</h1><p class="lead">ページが見つかりません / Page not found</p><p><a class="btn btn-primary" href="/opus55-wait/">Machiban</a></p></main></body></html>`,
+  `<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>404 | Machiban</title><style>${css}</style></head><body><main class="page narrow center" style="padding-top:15vh"><h1 class="page-title">404</h1><p class="lead"><span lang="ja">ページが見つかりません</span> / <span lang="en">Page not found</span></p><p><a class="btn btn-primary" href="/opus55-wait/">Machiban</a></p></main></body></html>`,
 );
 
 // ---------- SEO / AI files ----------

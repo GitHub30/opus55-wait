@@ -43,11 +43,11 @@ export const validKey = (k) => typeof k === 'string' && KEY_RE.test(k);
 /** This device's own (staff) connection: local, or a cloud room with the admin key. */
 export function getConn() {
   const c = storage.get(CONN_KEY);
-  if (c && c.mode === 'cloud' && validRoom(c.room) && validKey(c.key)) return c;
+  if (c && c.mode === 'cloud' && validRoom(c.room) && validKey(c.key)) return { mode: 'cloud', room: c.room, key: c.key, kioskKey: validKey(c.kioskKey) ? c.kioskKey : '' };
   return { mode: 'local' };
 }
 export function setConn(c) {
-  if (c.mode === 'cloud') storage.set(CONN_KEY, { mode: 'cloud', room: c.room, key: c.key });
+  if (c.mode === 'cloud') storage.set(CONN_KEY, { mode: 'cloud', room: c.room, key: c.key, kioskKey: c.kioskKey || '' });
   else storage.del(CONN_KEY);
 }
 export const hasLocalState = () => !!storage.get(STATE_KEY);
@@ -78,8 +78,20 @@ class BaseStore extends EventTarget {
     this.addEventListener('change', fn);
     return () => this.removeEventListener('change', fn);
   }
+  /** Fires every ~20 s so screens can refresh "waited N min" labels. */
+  onTick(fn) {
+    this.addEventListener('tick', fn);
+    return () => this.removeEventListener('tick', fn);
+  }
+  tickNow() {
+    this.dispatchEvent(new Event('tick'));
+  }
   get isAdmin() {
     return this.role === 'admin';
+  }
+  /** Admins and kiosks may issue tickets. */
+  get canIssue() {
+    return this.role === 'admin' || this.role === 'kiosk';
   }
 }
 
@@ -124,7 +136,7 @@ export class LocalStore extends BaseStore {
       const next = structuredClone(this.state);
       if (rollover(next)) return this.save(next);
     }
-    this.emit(); // lets screens refresh "waited N min" labels
+    this.tickNow();
   }
   init(preset, extra) {
     this.save(createState(preset, extra));
@@ -168,7 +180,7 @@ export class CloudStore extends BaseStore {
     };
     addEventListener('online', this.onOnline);
     document.addEventListener('visibilitychange', this.onVisible);
-    this.tickTimer = setInterval(() => this.emit(), 20000);
+    this.tickTimer = setInterval(() => this.tickNow(), 20000);
     this.connect();
   }
 
@@ -200,8 +212,8 @@ export class CloudStore extends BaseStore {
       }
       if (d.type === 'state') {
         this.state = normalizeIncoming(d.state);
-        this.role = d.role === 'admin' ? 'admin' : 'viewer';
-        if (this.ticket) this.mine = d.mine || null;
+        this.role = ['admin', 'kiosk'].includes(d.role) ? d.role : 'viewer';
+        if (this.ticket) this.mine = d.mine || (this.state.pub ? null : mineView(this.state, this.ticket));
         this.status = 'online';
         this.error = null;
         this.emit();
@@ -220,13 +232,16 @@ export class CloudStore extends BaseStore {
       }
     };
     ws.onclose = (e) => {
-      clearInterval(this.pingTimer);
-      for (const [, p] of this.pending) {
+      // Only fail ops that were sent on this socket; a superseded socket must
+      // not reject ops already in flight on its replacement.
+      for (const [req, p] of this.pending) {
+        if (p.ws !== ws) continue;
         clearTimeout(p.timer);
+        this.pending.delete(req);
         p.reject(new OpError('offline'));
       }
-      this.pending.clear();
       if (this.ws !== ws || this.closed) return;
+      clearInterval(this.pingTimer);
       if (e.code === 4004) return this.fail('gone');
       if (e.code === 4003) return this.fail('bad_key');
       this.status = 'offline';
@@ -267,7 +282,7 @@ export class CloudStore extends BaseStore {
           this.pending.delete(req);
           reject(new OpError('timeout'));
         }, 10000);
-        this.pending.set(req, { resolve, reject, timer });
+        this.pending.set(req, { resolve, reject, timer, ws: this.ws });
         this.ws.send(JSON.stringify({ type: 'op', req, op }));
       });
     }
@@ -317,7 +332,7 @@ export async function createRoom(state) {
   }
   const data = await res.json().catch(() => ({}));
   if (!data.ok) throw new OpError(data.error || 'server');
-  return { room: data.room, key: data.key };
+  return { room: data.room, key: data.key, kioskKey: data.kioskKey || '' };
 }
 
 let current = null;

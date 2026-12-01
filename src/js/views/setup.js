@@ -25,13 +25,13 @@ export default function mount(root, { go, route }) {
     );
   });
 
-  const name = h('input', { type: 'text', id: 'setup-name', maxlength: 40, autocomplete: 'organization', placeholder: t('setup.namePh.restaurant') });
+  const name = h('input', { type: 'text', id: 'setup-name', maxlength: 40, autocomplete: 'organization', placeholder: t('setup.namePh.restaurant'), 'aria-describedby': 'setup-name-hint' });
 
   const form = h(
     'form',
     { class: 'setup card' },
     h('fieldset', { class: 'presets' }, h('legend', null, t('setup.choose')), cards),
-    h('div', { class: 'field' }, h('label', { for: 'setup-name' }, t('setup.name')), name, h('p', { class: 'hint' }, t('setup.nameHint'))),
+    h('div', { class: 'field' }, h('label', { for: 'setup-name' }, t('setup.name')), name, h('p', { class: 'hint', id: 'setup-name-hint' }, t('setup.nameHint'))),
     existing ? h('p', { class: 'notice notice-warn' }, icon('alert'), t('setup.overwrite')) : null,
     h(
       'div',

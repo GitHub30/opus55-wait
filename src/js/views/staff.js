@@ -1,8 +1,8 @@
 import { h, icon, clear, toast, dialog, confirmDialog, download, field, toggle } from '../dom.js';
-import { t, L, lang, fmtTime, fmtDate, fmtWait, sinceMin, fmtNum } from '../i18n.js';
+import { t, L, lang, locale, fmtTime, fmtDate, fmtWait, sinceMin, fmtNum } from '../i18n.js';
 import { waitingList, calledList, stats, categoryEstimateMin, PRESET_IDS, MAX_CATEGORIES, MAX_COUNTERS } from '../core.js';
-import { storage, setConn, createRoom } from '../store.js';
-import { storeTitle, catName, counterName, errMsg, connBadge, connProblem, loadingView, statusChip, noAccess, preserveFocus, shareUrl, copyText, announcement } from './common.js';
+import { storage, setConn, getConn, createRoom } from '../store.js';
+import { storeTitle, catName, counterName, errMsg, connBadge, connProblem, loadingView, statusChip, noAccess, preserveFocus, rememberFocus, shareUrl, copyText, announcement } from './common.js';
 import { chime, speak, unlockAudio } from '../sound.js';
 
 const TABS = ['queue', 'history', 'stats', 'settings'];
@@ -12,6 +12,7 @@ export default function mount(root, ctx) {
   let tab = TABS.includes(ctx.route.arg) ? ctx.route.arg : 'queue';
   let settingsDirty = false;
   let settingsShown = false;
+  let settingsSeen = '';
   let lastSeenCall = 0;
 
   const head = h('div', { class: 'staff-head' });
@@ -54,40 +55,49 @@ export default function mount(root, ctx) {
       root.replaceChildren(noAccess());
       return;
     }
-    renderHead();
-    clear(problem);
-    const p = connProblem(store);
-    if (p) problem.append(p);
-    for (const b of tabs.children) {
-      const on = b.id === 'tab-' + tab;
-      b.setAttribute('aria-selected', String(on));
-      b.tabIndex = on ? 0 : -1;
-    }
-    panel.setAttribute('aria-labelledby', 'tab-' + tab);
-    if (tab === 'settings' && !force && settingsShown) return; // never clobber a form being edited
-    settingsShown = tab === 'settings';
-    preserveFocus(panel, () => {
-      clear(panel);
-      if (tab === 'queue') renderQueue();
-      else if (tab === 'history') renderHistory();
-      else if (tab === 'stats') renderStats();
-      else renderSettings();
-    });
+    preserveFocus(
+      section,
+      () => {
+        renderHead();
+        clear(problem);
+        const p = connProblem(store);
+        if (p) problem.append(p);
+        for (const b of tabs.children) {
+          const on = b.id === 'tab-' + tab;
+          b.setAttribute('aria-selected', String(on));
+          b.tabIndex = on ? 0 : -1;
+        }
+        panel.setAttribute('aria-labelledby', 'tab-' + tab);
+        // Never clobber a settings form being edited; refresh it only when the
+        // settings changed elsewhere and nothing here is unsaved.
+        const settingsNow = JSON.stringify(store.state.settings);
+        if (tab === 'settings' && !force && settingsShown && (settingsDirty || settingsNow === settingsSeen)) return;
+        settingsShown = tab === 'settings';
+        settingsSeen = settingsNow;
+        clear(panel);
+        if (tab === 'queue') renderQueue();
+        else if (tab === 'history') renderHistory();
+        else if (tab === 'stats') renderStats();
+        else renderSettings();
+      },
+      panel,
+    );
     maybeSpeak();
   }
 
   // ---------- header ----------
   function renderHead() {
     const s = store.state.settings;
-    const openSwitch = toggle(s.open ? t('staff.open') : t('staff.closed'), s.open, async (v) => {
+    const openSwitch = toggle(t('staff.open'), s.open, async (v) => {
       try {
-        await store.op({ type: 'settings', patch: { ...s, open: v } });
+        await store.op({ type: 'settings', patch: { open: v } });
         toast(v ? t('staff.openedToast') : t('staff.closedToast'), 'ok');
       } catch (e) {
         toast(errMsg(e), 'error');
       }
     });
     openSwitch.classList.add('open-switch', s.open ? 'is-open' : 'is-closed');
+    openSwitch.input.dataset.k = 'open';
     const addBtn = h('button', { type: 'button', class: 'btn btn-primary', 'data-k': 'add' }, icon('plus'), t('staff.add'));
     addBtn.addEventListener('click', () => addTicketDialog());
     clear(head).append(
@@ -105,7 +115,7 @@ export default function mount(root, ctx) {
     return h(
       'div',
       { class: 'launch' },
-      items.map(([v, ic, label]) => h('a', { class: 'btn btn-ghost btn-sm', href: '#/' + v, target: '_blank', rel: 'noopener', title: t('staff.openNew', { name: label }) }, icon(ic), h('span', null, label))),
+      items.map(([v, ic, label]) => h('a', { class: 'btn btn-ghost btn-sm', href: '#/' + v, target: '_blank', rel: 'noopener', title: t('staff.openNew', { name: label }), 'data-k': 'launch:' + v }, icon(ic), h('span', { class: 'label' }, label))),
     );
   }
 
@@ -120,7 +130,7 @@ export default function mount(root, ctx) {
 
     const bar = h('div', { class: 'queue-bar' });
     if (counters.length) {
-      const sel = h('select', { id: 'my-counter' }, counters.map((c) => h('option', { value: c.id, selected: c.id === myCounter }, L(c.name))));
+      const sel = h('select', { id: 'my-counter', 'data-k': 'my-counter' }, counters.map((c) => h('option', { value: c.id, selected: c.id === myCounter }, L(c.name))));
       sel.addEventListener('change', () => storage.set('mb:counter', sel.value));
       bar.append(h('div', { class: 'field inline' }, h('label', { for: 'my-counter' }, icon('pin'), t('staff.myCounter')), sel));
     }
@@ -128,6 +138,7 @@ export default function mount(root, ctx) {
       storage.set('mb:staffVoice', v);
       if (v) unlockAudio();
     });
+    voiceHere.input.dataset.k = 'voice-here';
     bar.append(voiceHere);
     panel.append(bar);
 
@@ -269,6 +280,7 @@ export default function mount(root, ctx) {
   }
 
   async function doOp(btn, op, onOk) {
+    rememberFocus(btn);
     if (btn) btn.disabled = true;
     try {
       const r = await store.op(op);
@@ -401,7 +413,7 @@ export default function mount(root, ctx) {
       ['avgWait', fmtWait(s.avgWaitMin)],
       ['maxWait', fmtWait(s.maxWaitMin)],
     ];
-    const csvBtn = h('button', { type: 'button', class: 'btn btn-ghost' }, icon('download'), t('stats.csv'));
+    const csvBtn = h('button', { type: 'button', class: 'btn btn-ghost', 'data-k': 'csv' }, icon('download'), t('stats.csv'));
     csvBtn.addEventListener('click', () => exportCsv());
     panel.append(
       h(
@@ -416,6 +428,8 @@ export default function mount(root, ctx) {
       ),
     );
     const max = Math.max(1, ...s.byHour);
+    const hourFmt = new Intl.DateTimeFormat(locale, { hour: 'numeric' });
+    const hourLabel = (i) => hourFmt.format(new Date(2000, 0, 1, i));
     const hours = s.byHour.map((n, i) => ({ n, i })).filter((x, i, arr) => x.n > 0 || (i >= 8 && i <= 21));
     panel.append(
       h(
@@ -428,7 +442,7 @@ export default function mount(root, ctx) {
           hours.map(({ n, i }) =>
             h(
               'div',
-              { class: 'bar', title: `${i}:00 — ${n}` },
+              { class: 'bar', title: `${hourLabel(i)}: ${n}` },
               h('span', { class: 'bar-n' }, n || ''),
               h('span', { class: 'bar-fill', style: { height: Math.round((n / max) * 100) + '%' } }),
               h('span', { class: 'bar-h' }, String(i)),
@@ -439,7 +453,7 @@ export default function mount(root, ctx) {
           'table',
           { class: 'sr-only' },
           h('caption', null, t('stats.byHour')),
-          h('tbody', null, hours.map(({ n, i }) => h('tr', null, h('th', { scope: 'row' }, `${i}:00`), h('td', null, n)))),
+          h('tbody', null, hours.map(({ n, i }) => h('tr', null, h('th', { scope: 'row' }, hourLabel(i)), h('td', null, n)))),
         ),
       ),
     );
@@ -452,7 +466,7 @@ export default function mount(root, ctx) {
       if (/^[=+\-@\t\r]/.test(s)) s = "'" + s; // neutralise spreadsheet formulas
       return '"' + s.replace(/"/g, '""') + '"';
     };
-    const iso = (ts) => (ts ? new Date(ts).toLocaleString(lang === 'ja' ? 'ja-JP' : undefined, { timeZone: st.settings.tz }) : '');
+    const iso = (ts) => (ts ? new Date(ts).toLocaleString(locale, { timeZone: st.settings.tz }) : '');
     const head = [t('col.no'), t('col.cat'), t('col.party'), t('col.name'), t('field.note'), t('col.status'), t('col.counter'), t('col.issued'), t('col.called'), t('col.finished'), t('col.waitMin'), t('col.source')];
     const lines = [head.map(esc).join(',')];
     for (const x of [...st.tickets].sort((a, b) => a.createdAt - b.createdAt)) {
@@ -469,6 +483,7 @@ export default function mount(root, ctx) {
   function renderSettings() {
     const st = store.state;
     const draft = structuredClone(st.settings);
+    const snapshot = structuredClone(st.settings);
     const markDirty = () => (settingsDirty = true);
     const form = h('form', { class: 'settings', novalidate: false });
     form.addEventListener('input', markDirty);
@@ -491,6 +506,7 @@ export default function mount(root, ctx) {
         h('legend', null, t('settings.basic')),
         field(t('settings.storeName'), inp('storeName', { type: 'text', maxlength: 40, placeholder: t('app.defaultStore') })),
         field(t('settings.notice'), inp('notice', { tag: 'textarea', maxlength: 120, rows: 2 }), t('settings.noticeHint')),
+        field(t('settings.pin'), inp('pin', { type: 'text', inputmode: 'numeric', pattern: '[0-9]{4,8}', maxlength: 8, autocomplete: 'off' }), t('settings.pinHint')),
       ),
     );
 
@@ -518,7 +534,7 @@ export default function mount(root, ctx) {
       clear(catBox);
       draft.categories.forEach((c, i) => {
         const name = h('input', { type: 'text', maxlength: 30, required: true, value: c.name[lang] || L(c.name), 'aria-label': t('settings.catName') + ' ' + (i + 1) });
-        name.addEventListener('input', () => (c.name = { ...c.name, [lang]: name.value }));
+        name.addEventListener('input', () => (c.name = { [lang]: name.value }));
         const prefix = h('input', { type: 'text', maxlength: 2, value: c.prefix, class: 'w-xs', 'aria-label': t('settings.prefix') + ' ' + (i + 1), autocapitalize: 'characters' });
         prefix.addEventListener('input', () => (c.prefix = prefix.value.toUpperCase()));
         const minutes = h('input', { type: 'number', min: 1, max: 120, value: c.minutes, class: 'w-sm', inputmode: 'numeric', 'aria-label': t('settings.minutes') + ' ' + (i + 1) });
@@ -554,7 +570,7 @@ export default function mount(root, ctx) {
       if (!draft.counters.length) cBox.append(h('p', { class: 'empty small' }, t('settings.noCounters')));
       draft.counters.forEach((c, i) => {
         const name = h('input', { type: 'text', maxlength: 30, required: true, value: c.name[lang] || L(c.name), 'aria-label': t('settings.counterName') + ' ' + (i + 1) });
-        name.addEventListener('input', () => (c.name = { ...c.name, [lang]: name.value }));
+        name.addEventListener('input', () => (c.name = { [lang]: name.value }));
         cBox.append(h('div', { class: 'edit-row compact' }, h('div', { class: 'edit-main' }, name), rowTools(draft.counters, i, renderCounters, true)));
       });
     };
@@ -594,9 +610,14 @@ export default function mount(root, ctx) {
     form.append(h('div', { class: 'save-bar' }, save));
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (!form.reportValidity()) return;
+      // Send only the fields edited here, so changes made meanwhile on other
+      // devices (or via the open/closed switch) are not reverted.
+      const patch = {};
+      for (const k of Object.keys(draft)) if (JSON.stringify(draft[k]) !== JSON.stringify(snapshot[k])) patch[k] = draft[k];
       save.disabled = true;
       try {
-        await store.op({ type: 'settings', patch: draft });
+        if (Object.keys(patch).length) await store.op({ type: 'settings', patch });
         settingsDirty = false;
         toast(t('common.saved'), 'ok');
         render(true);
@@ -638,8 +659,8 @@ export default function mount(root, ctx) {
         if (!(await confirmDialog(t('cloud.start'), t('cloud.startConfirm'), t('cloud.startOk'), t('common.cancel')))) return;
         start.disabled = true;
         try {
-          const { room, key } = await createRoom(store.state);
-          setConn({ mode: 'cloud', room, key });
+          const { room, key, kioskKey } = await createRoom(store.state);
+          setConn({ mode: 'cloud', room, key, kioskKey });
           toast(t('cloud.started'), 'ok');
           dispatchEvent(new HashChangeEvent('hashchange'));
         } catch (e) {
@@ -652,9 +673,11 @@ export default function mount(root, ctx) {
     }
     const room = store.room;
     const key = store.key;
+    const own = getConn();
+    const kioskKey = own.mode === 'cloud' && own.room === room ? own.kioskKey : '';
     const links = [
       ['staff', { room, key }, 'cloud.linkStaff', 'cloud.linkStaffHint', true],
-      ['kiosk', { room, key }, 'cloud.linkKiosk', 'cloud.linkKioskHint', true],
+      kioskKey ? ['kiosk', { room, key: kioskKey }, 'cloud.linkKiosk', 'cloud.linkKioskHint', true] : null,
       ['display', { room }, 'cloud.linkDisplay', 'cloud.linkDisplayHint', false],
       ['status', { room }, 'cloud.linkStatus', 'cloud.linkStatusHint', false],
     ];
@@ -663,7 +686,7 @@ export default function mount(root, ctx) {
       h(
         'ul',
         { class: 'share-list' },
-        links.map(([view, params, labelKey, hintKey, secret]) => {
+        links.filter(Boolean).map(([view, params, labelKey, hintKey, secret]) => {
           const url = shareUrl(view, params);
           const copy = h('button', { type: 'button', class: 'btn btn-ghost btn-sm' }, icon('copy'), t('common.copy'));
           copy.addEventListener('click', async () => toast((await copyText(url)) ? t('common.copied') : url, 'ok'));
@@ -696,7 +719,20 @@ export default function mount(root, ctx) {
       toast(t('cloud.destroyed'), 'ok');
       dispatchEvent(new HashChangeEvent('hashchange'));
     });
-    card.append(h('div', { class: 'row gap wrap' }, leave, destroy));
+    const rotate = h('button', { type: 'button', class: 'btn btn-ghost' }, icon('refresh'), t('cloud.rotate'));
+    rotate.addEventListener('click', async () => {
+      if (!(await confirmDialog(t('cloud.rotate'), t('cloud.rotateConfirm'), t('cloud.rotate'), t('common.cancel'), true))) return;
+      try {
+        const r = await store.op({ type: 'rotate' });
+        setConn({ mode: 'cloud', room, key: r.key, kioskKey: r.kioskKey });
+        toast(t('cloud.rotated'), 'ok');
+        dispatchEvent(new HashChangeEvent('hashchange'));
+      } catch (e) {
+        toast(errMsg(e), 'error');
+      }
+    });
+    if (!kioskKey) card.append(h('p', { class: 'notice notice-warn' }, icon('info'), t('cloud.needRotate')));
+    card.append(h('div', { class: 'row gap wrap' }, rotate, leave, destroy));
     return card;
   }
 
@@ -764,7 +800,7 @@ export default function mount(root, ctx) {
       'section',
       { class: 'card', 'aria-labelledby': 'h-data' },
       h('h2', { id: 'h-data', class: 'card-title' }, icon('database'), t('data.title')),
-      h('div', { class: 'row gap wrap' }, backup, restoreLabel, file),
+      h('div', { class: 'row gap wrap' }, backup, file, restoreLabel),
       h('div', { class: 'row gap wrap end-align' }, field(t('data.preset'), presetSel), presetBtn),
       h('div', { class: 'row gap wrap' }, reset),
       h('p', { class: 'hint' }, store.mode === 'local' ? t('data.localNote') : t('data.cloudNote')),
@@ -773,15 +809,21 @@ export default function mount(root, ctx) {
 
   root.append(section);
   const off = store.on(() => render(false));
+  const offTick = store.onTick(() => {
+    if (!section.contains(document.activeElement)) render(false);
+  });
   render(true);
   const beforeUnload = (e) => {
     if (settingsDirty) e.preventDefault();
   };
   addEventListener('beforeunload', beforeUnload);
-  return () => {
+  const cleanup = () => {
     off();
+    offTick();
     removeEventListener('beforeunload', beforeUnload);
   };
+  cleanup.canLeave = () => !settingsDirty || confirm(t('settings.unsaved'));
+  return cleanup;
 }
 
 const TAB_ICONS = { queue: 'users', history: 'clock', stats: 'chart', settings: 'settings' };

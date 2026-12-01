@@ -83,6 +83,7 @@ try {
   const p = await ctx.newPage();
   await p.goto('http://localhost:4199/opus55-wait/#/display');
   await p.waitForSelector('.disp-tile');
+  await p.click('.disp-sound').catch(() => {});
   await p.waitForTimeout(500);
   await p.screenshot({ path: `${OUT}/screenshot-wide.png` });
   await ctx.close();

@@ -108,7 +108,7 @@ export default function mount(root, ctx) {
       );
       if (near > 0 && mine.ahead <= near) ticket.append(h('p', { class: 'notice notice-accent' }, icon('bell'), mine.ahead === 0 ? t('ticket.next') : t('ticket.nearBody', { n: mine.ahead })));
     } else if (mine.status === 'called') {
-      ticket.append(h('div', { class: 'called-banner', role: 'alert' }, icon('bell', 'i i-lg'), h('strong', null, t('ticket.calledTitle')), h('span', null, where ? t('ticket.calledWhere', { where }) : t('ticket.calledMsg'))));
+      ticket.append(h('div', { class: 'called-banner' }, icon('bell', 'i i-lg'), h('strong', null, t('ticket.calledTitle')), h('span', null, where ? t('ticket.calledWhere', { where }) : t('ticket.calledMsg'))));
     } else {
       ticket.append(h('p', { class: 'notice notice-info' }, icon('info'), t('ticket.final.' + mine.status)));
     }

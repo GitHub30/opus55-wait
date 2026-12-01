@@ -7,7 +7,7 @@ self.addEventListener('install', (e) => {
   e.waitUntil(
     caches
       .open(CACHE)
-      .then((c) => c.addAll(ASSETS))
+      .then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: 'reload' }))))
       .catch(() => {}),
   );
 });
@@ -42,12 +42,22 @@ self.addEventListener('fetch', (e) => {
           const res = await Promise.race([fetch(req), timeout(4000)]);
           if (res.ok) {
             const copy = res.clone();
-            caches.open(CACHE).then((c) => c.put(url.pathname, copy));
+            caches.open(CACHE).then((c) => c.put(url.pathname.replace(/index\.html$/, ''), copy));
           }
           return res;
         } catch {
+          // Offline: serve the cached page for this path (…/en/ and …/en/index.html
+          // are the same page), else that language's home, else the root.
           const cache = await caches.open(CACHE);
-          return (await cache.match(url.pathname)) || (await cache.match(new URL('./', self.registration.scope).pathname)) || Response.error();
+          const scope = new URL(self.registration.scope).pathname;
+          const path = url.pathname.replace(/index\.html$/, '');
+          const lang = path.slice(scope.length).split('/')[0];
+          return (
+            (await cache.match(path)) ||
+            (/^(en|zh|ko|vi)$/.test(lang) ? await cache.match(scope + lang + '/') : null) ||
+            (await cache.match(scope)) ||
+            Response.error()
+          );
         }
       })(),
     );
