@@ -259,7 +259,7 @@ function walk(dir) {
 }
 const precache = walk(OUT)
   .map((p) => relative(OUT, p).split('\\').join('/'))
-  .filter((p) => !/^(404\.html|\.nojekyll|robots\.txt|sitemap\.xml|llms(-full)?\.txt)$/.test(p) && !/img\/(og-|screenshot-)/.test(p))
+  .filter((p) => !/^(404\.html|\.nojekyll|robots\.txt|sitemap\.xml|llms(-full)?\.txt)$/.test(p) && !/img\/(og-|screenshot-|blog\/)/.test(p))
   .map((p) => (p.endsWith('index.html') ? p.slice(0, -'index.html'.length) || './' : p));
 const sw = readFileSync('src/sw.js', 'utf8').replace('__VERSION__', version).replace('__ASSETS__', JSON.stringify(precache));
 writeFileSync(join(OUT, 'sw.js'), (await transform(sw, { minify: true, target: TARGET })).code);
