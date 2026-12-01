@@ -1,0 +1,24 @@
+name = "machiban-api"
+main = "index.js"
+compatibility_date = "2025-11-01"
+workers_dev = true
+preview_urls = false
+
+[vars]
+ALLOWED_ORIGINS = "https://github30.github.io"
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "Room"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room"]
+
+[[ratelimits]]
+name = "CREATE_LIMITER"
+namespace_id = "5501"
+simple = { limit = 5, period = 60 }
+
+[observability]
+enabled = false
