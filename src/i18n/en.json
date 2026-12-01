@@ -421,5 +421,9 @@
   "settings.pinHint": "4–8 digits. When set, leaving the kiosk for the staff console requires this PIN.",
   "kiosk.pinTitle": "Staff PIN",
   "kiosk.pinLabel": "Enter the PIN",
-  "kiosk.pinWrong": "Wrong PIN"
+  "kiosk.pinWrong": "Wrong PIN",
+  "nav.staff": "Staff",
+  "nav.kiosk": "Kiosk",
+  "nav.display": "Display",
+  "nav.status": "Status"
 }

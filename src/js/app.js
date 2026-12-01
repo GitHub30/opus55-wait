@@ -134,7 +134,10 @@ addEventListener('beforeinstallprompt', (e) => {
       /* ignore */
     }
   });
-  document.body.append(installBanner);
+  // Give people a moment with the page before suggesting installation.
+  setTimeout(() => {
+    if (installEvt && installBanner && !installBanner.isConnected) document.body.append(installBanner);
+  }, 8000);
 });
 addEventListener('appinstalled', () => {
   installBanner?.remove();
@@ -143,7 +146,9 @@ addEventListener('appinstalled', () => {
 
 // ---------- service worker ----------
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  addEventListener('load', () => {
+  // Register once the page has settled, so installing the offline cache never
+  // competes with the first render.
+  const registerSW = () =>
     navigator.serviceWorker
       .register(root + 'sw.js', { scope: root })
       .then((reg) => {
@@ -156,6 +161,8 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
         });
       })
       .catch(() => {});
+  addEventListener('load', () => {
+    setTimeout(() => ('requestIdleCallback' in window ? requestIdleCallback(registerSW, { timeout: 3000 }) : registerSW()), 2500);
   });
   let reloading = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {

@@ -421,5 +421,9 @@
   "settings.pinHint": "4~8자리 숫자. 설정하면 접수기에서 직원 화면으로 돌아갈 때 PIN이 필요합니다.",
   "kiosk.pinTitle": "직원 PIN",
   "kiosk.pinLabel": "PIN을 입력하세요",
-  "kiosk.pinWrong": "PIN이 올바르지 않습니다"
+  "kiosk.pinWrong": "PIN이 올바르지 않습니다",
+  "nav.staff": "직원",
+  "nav.kiosk": "접수기",
+  "nav.display": "모니터",
+  "nav.status": "대기 현황"
 }

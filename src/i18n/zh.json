@@ -344,14 +344,14 @@
   "lp.mockCounter": "2号窗口",
   "lp.mockCounter2": "1号窗口",
   "lp.mockCounter3": "3号诊室",
-  "lp.modes.title": "4个界面，从取号到叫号全覆盖",
+  "lp.modes.title": "4个界面，|从取号到叫号全覆盖",
   "lp.modes.lead": "打开同一个应用，按用途切换界面即可。",
   "lp.mode.kiosk": "顾客触屏自助取号的取号机。选择人数、座位或业务后发号。",
   "lp.mode.staff": "叫下一位、重新叫号、已入座、过号、取消。排队情况与统计一目了然。",
   "lp.mode.display": "大字号码显示，配合提示音和语音播报。投到电视或显示器上即可。",
   "lp.mode.status": "顾客可在手机上查看前面还有几组、还要等多久的页面。",
   "lp.open": "打开",
-  "lp.features.title": "热门排队服务的实用功能，全部免费",
+  "lp.features.title": "热门排队服务的|实用功能，全部免费",
   "lp.features.lead": "将回转寿司连锁店的取号机、政府窗口的叫号机、医院的叫号屏，以及用手机查看排队进度的功能整合到一个应用中。",
   "lp.f.kiosk.t": "自助取号",
   "lp.f.kiosk.d": "选择餐桌／吧台、人数或业务后发号。支持按类别编号（如A001）和自定义起始号码。",
@@ -421,5 +421,9 @@
   "settings.pinHint": "4～8位数字。设置后，从取号机返回员工界面时需要输入PIN。",
   "kiosk.pinTitle": "员工PIN",
   "kiosk.pinLabel": "请输入PIN",
-  "kiosk.pinWrong": "PIN不正确"
+  "kiosk.pinWrong": "PIN不正确",
+  "nav.staff": "员工",
+  "nav.kiosk": "取号机",
+  "nav.display": "叫号屏",
+  "nav.status": "排队"
 }

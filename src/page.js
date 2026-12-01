@@ -89,9 +89,15 @@ export function langUrl(l) {
 export function renderPage({ lang, d, css, appJs, appDict, root, version, themeScript }) {
   const T = (k) => {
     if (d[k] == null) throw new Error(`missing key ${k} for ${lang}`);
-    return esc(d[k]);
+    return esc(d[k].replace(/\|/g, ''));
   };
-  const raw = (k) => d[k];
+  // Headings: keep phrases together (split at "|" markers and CJK punctuation),
+  // a cheap stand-in for word-break: auto-phrase.
+  const TP = (k) => {
+    const parts = d[k].split('|').flatMap((p) => p.split(/(?<=[、，。！？])/)).filter(Boolean);
+    return parts.length > 1 ? parts.map((p) => `<span class="ph">${esc(p)}</span>`).join('') : esc(d[k]);
+  };
+  const raw = (k) => (k === 'lp.h1' ? d[k] : d[k].replace(/\|/g, ''));
   const meta = LANG_META[lang];
   const url = langUrl(lang);
   const alternates = Object.keys(LANG_META)
@@ -228,10 +234,10 @@ ${ogAlt}
 <header class="topbar">
   <a class="brand" href="${root}${meta.path}#/" aria-label="${T('a11y.home')}">${LOGO_SVG('lg-top')}<span class="brand-name">Machiban</span></a>
   <nav class="topnav" aria-label="${T('a11y.modes')}">
-    <a href="#/staff">${ic('users')}<span class="label">${T('title.staff')}</span></a>
-    <a href="#/kiosk">${ic('tablet')}<span class="label">${T('title.kiosk')}</span></a>
-    <a href="#/display">${ic('monitor')}<span class="label">${T('title.display')}</span></a>
-    <a href="#/status">${ic('phone')}<span class="label">${T('title.status')}</span></a>
+    <a href="#/staff">${ic('users')}<span class="label">${T('title.staff')}</span><span class="label-short" aria-hidden="true">${T('nav.staff')}</span></a>
+    <a href="#/kiosk">${ic('tablet')}<span class="label">${T('title.kiosk')}</span><span class="label-short" aria-hidden="true">${T('nav.kiosk')}</span></a>
+    <a href="#/display">${ic('monitor')}<span class="label">${T('title.display')}</span><span class="label-short" aria-hidden="true">${T('nav.display')}</span></a>
+    <a href="#/status">${ic('phone')}<span class="label">${T('title.status')}</span><span class="label-short" aria-hidden="true">${T('nav.status')}</span></a>
   </nav>
   <div class="tools">
     <label class="lang">${ic('globe')}<span class="sr-only">${T('lang.label')}</span><select id="lang-select" aria-label="${T('lang.label')}">${langOptions}</select></label>
@@ -280,7 +286,7 @@ ${ogAlt}
   </section>
   <section id="my-tickets" hidden aria-live="polite"></section>
   <section class="section" id="modes" aria-labelledby="modes-title">
-    <h2 class="section-title" id="modes-title">${T('lp.modes.title')}</h2>
+    <h2 class="section-title" id="modes-title">${TP('lp.modes.title')}</h2>
     <p class="section-lead">${T('lp.modes.lead')}</p>
     <div class="modes">
 ${modes
@@ -296,34 +302,34 @@ ${modes
     </div>
   </section>
   <section class="section" id="features" aria-labelledby="features-title">
-    <h2 class="section-title" id="features-title">${T('lp.features.title')}</h2>
+    <h2 class="section-title" id="features-title">${TP('lp.features.title')}</h2>
     <p class="section-lead">${T('lp.features.lead')}</p>
     <div class="features">
 ${features.map((f) => `      <article class="feature"><h3>${ic(featureIcons[f])}${T(`lp.f.${f}.t`)}</h3><p>${T(`lp.f.${f}.d`)}</p></article>`).join('\n')}
     </div>
   </section>
   <section class="section" id="how" aria-labelledby="how-title">
-    <h2 class="section-title" id="how-title">${T('lp.how.title')}</h2>
+    <h2 class="section-title" id="how-title">${TP('lp.how.title')}</h2>
     <p class="section-lead">${T('lp.how.lead')}</p>
     <ol class="steps">
 ${steps.map((s) => `      <li><h3>${esc(s.t)}</h3><p>${esc(s.d)}</p></li>`).join('\n')}
     </ol>
   </section>
   <section class="section" id="uses" aria-labelledby="uses-title">
-    <h2 class="section-title" id="uses-title">${T('lp.uses.title')}</h2>
+    <h2 class="section-title" id="uses-title">${TP('lp.uses.title')}</h2>
     <div class="uses">
 ${uses.map(([u, i]) => `      <article class="use"><h3>${ic(i)}${T(`lp.use.${u}.t`)}</h3><p>${T(`lp.use.${u}.d`)}</p></article>`).join('\n')}
     </div>
   </section>
   <section class="section" id="faq" aria-labelledby="faq-title">
-    <h2 class="section-title" id="faq-title">${T('lp.faq.title')}</h2>
+    <h2 class="section-title" id="faq-title">${TP('lp.faq.title')}</h2>
     <div class="faq">
 ${faqs.map((f, i) => `      <details${i === 0 ? ' open' : ''}><summary>${esc(f.q)}</summary><p>${esc(f.a)}</p></details>`).join('\n')}
     </div>
   </section>
   <section class="section">
     <div class="cta-band">
-      <h2>${T('lp.cta.title')}</h2>
+      <h2>${TP('lp.cta.title')}</h2>
       <p>${T('lp.cta.body')}</p>
       <a class="btn btn-lg" href="#/staff">${ic('sparkles')}${T('lp.ctaStart')}</a>
     </div>

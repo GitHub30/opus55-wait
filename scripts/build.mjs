@@ -71,7 +71,9 @@ for (const l of LANGS) {
     for (const k of missing) dicts[l][k] = en[k];
   }
 }
-const isPageOnly = (k) => k.startsWith('lp.') || k.startsWith('meta.') || k.startsWith('a11y.');
+// Copies without the "|" phrase-break markers, for llms.txt and other plain text.
+const plainDicts = Object.fromEntries(Object.entries(dicts).map(([l, d]) => [l, Object.fromEntries(Object.entries(d).map(([k, v]) => [k, k === 'lp.h1' ? v.replace('|', '') : v.replace(/\|/g, '')]))]));
+const isPageOnly = (k) => k.startsWith('lp.') || k.startsWith('meta.') || k.startsWith('a11y.') || k.startsWith('nav.');
 
 // ---------- static files ----------
 cpSync('src/static', OUT, { recursive: true });
@@ -201,7 +203,7 @@ Sitemap: ${SITE}sitemap.xml
 );
 
 function llmsSection(l) {
-  const d = dicts[l];
+  const d = plainDicts[l];
   const lines = [];
   lines.push(`## ${LANG_META[l].name} — ${d['meta.title']}`, '', `URL: ${langUrl(l)}`, '', d['meta.description'], '');
   lines.push(`### ${d['lp.features.title']}`, '');
@@ -215,7 +217,7 @@ function llmsSection(l) {
   return lines.join('\n');
 }
 
-const en = dicts.en;
+const en = plainDicts.en;
 writeFileSync(
   join(OUT, 'llms.txt'),
   `# Machiban

@@ -421,5 +421,9 @@
   "settings.pinHint": "4–8 chữ số. Khi đặt, cần nhập PIN để rời máy lấy số và về màn hình nhân viên.",
   "kiosk.pinTitle": "PIN nhân viên",
   "kiosk.pinLabel": "Nhập mã PIN",
-  "kiosk.pinWrong": "Sai mã PIN"
+  "kiosk.pinWrong": "Sai mã PIN",
+  "nav.staff": "Nhân viên",
+  "nav.kiosk": "Lấy số",
+  "nav.display": "Màn hình",
+  "nav.status": "Tình trạng"
 }
