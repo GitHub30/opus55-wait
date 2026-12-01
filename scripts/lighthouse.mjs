@@ -15,7 +15,7 @@ let worst = 100;
 for (const preset of presets) {
   for (const p of only) {
     const out = `.lighthouse/${preset}-${p.replace('/', '') || 'ja'}.json`;
-    const args = [base + p, '--quiet', '--output=json', `--output-path=${out}`, '--chrome-flags=--headless=new --no-sandbox', '--only-categories=performance,accessibility,best-practices,seo'];
+    const args = [base + p, '--quiet', '--output=json', `--output-path=${out}`, `--chrome-flags=--headless=new --no-sandbox ${process.env.LH_EXTRA_FLAGS || ''}`, '--only-categories=performance,accessibility,best-practices,seo'];
     if (preset === 'desktop') args.push('--preset=desktop');
     execFileSync(LH, args, { stdio: 'inherit' });
     const r = JSON.parse(readFileSync(out, 'utf8'));
