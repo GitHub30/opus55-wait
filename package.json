@@ -10,7 +10,7 @@
     "assets": "node scripts/gen-assets.mjs",
     "serve": "node scripts/serve.mjs",
     "lighthouse": "node scripts/lighthouse.mjs",
-    "test": "node --test test/",
+    "test": "node --test test/*.test.mjs",
     "worker:deploy": "cd worker && wrangler deploy"
   },
   "devDependencies": {
